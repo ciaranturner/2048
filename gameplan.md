@@ -1,0 +1,33 @@
+# V1
+- **Window**
+  - 400 x 480
+- **Home Screen**
+  - 4 circles (one on each edge)
+  - One central circle with the title and start button
+    - Start button takes you to gameplay
+  - Change palette button below circle
+    - Change palette button walks through list of palettes (loops back around)
+- **Gameplay**
+  - Score top left
+  - Blocks can be moved until you hit 2048
+    - Blocks jump to their new location 
+  - The title '2048' is on the bottom
+
+# V2
+- **Window**
+  - Go to wider window
+- **Home Screen**
+  - Title is bigger
+  - Use a button from online
+  - Abandon the circles, something else maybe?
+  - Settings button 
+    - Choose from possible palettes (dict)
+- **Gameplay** 
+  - Title is up top
+  - Scores are centered up top
+    - Store high scores (enable replaying)
+  - Smooth transitions (animation)
+  - You can go past 2048
+  - Store high scores
+  - Round out corners of rectangles 
+  - Add 'New Game' button
