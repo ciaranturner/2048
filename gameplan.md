@@ -31,3 +31,4 @@
   - Store high scores
   - Round out corners of rectangles 
   - Add 'New Game' button
+  - 'taupe' background?
