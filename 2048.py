@@ -1,4 +1,5 @@
 import pygame, random, math
+from enum import Enum
 from typing import Callable
 from abc import ABC, abstractmethod
 
@@ -10,15 +11,28 @@ PALETTES = [
 ]
 
 SCREEN_MAG = 1
-SCREEN_WIDTH = SCREEN_MAG * 400
+SCREEN_WIDTH = SCREEN_MAG * 600
 SCREEN_HEIGHT = int(1.2 * SCREEN_WIDTH)
 FONT = "Impact"
 FPS = 60
+SLIDE_SPEED = 30
 
-BLOCK_DIM = SCREEN_WIDTH/5.15
+BLOCK_DIM = round(SCREEN_WIDTH * 0.193)
+print(BLOCK_DIM)
 TILE_SPACING = SCREEN_WIDTH/5
 TOP_PADDING = SCREEN_HEIGHT/10
 LEFT_PADDING = SCREEN_WIDTH/10
+ROUNDEDNESS = 13
+
+class GameOverStatus(Enum):
+    WON = 1
+    LOST = 2
+
+class Direction(Enum):
+    LEFT = 1
+    RIGHT = 2
+    UP = 3
+    DOWN = 4
 
 class Text:
     def __init__(self, text: str, center_x: float, center_y: float, size: int, to_center: bool = True) -> None:
@@ -31,13 +45,13 @@ class Text:
 
     def render(self, screen: pygame.Surface, color: str) -> None: 
         if color != self.color:
-            self.text_surface = pygame.font.Font.render(self.text_font, self.text, 1, color)
+            self.text_surface = pygame.font.Font.render(self.text_font, self.text, True, color)
             self.color = color
         screen.blit(self.text_surface, self.rect)
 
     def set_text(self, new_text: str) -> None:
         self.text = new_text
-        self.text_surface = pygame.font.Font.render(self.text_font, self.text, 1, self.color)
+        self.text_surface = pygame.font.Font.render(self.text_font, self.text, True, self.color)
         if self.to_center:
             self.rect = self.text_surface.get_rect(center = (self.rect.centerx, self.rect.centery))
 
@@ -54,7 +68,7 @@ class Button:
 
     def render(self, screen: pygame.Surface, pal_num: int) -> None:
         pygame.draw.rect(screen, "white", self.outer_rect)
-        pygame.draw.rect(screen, PALETTES[pal_num][11], self.inner_rect)
+        pygame.draw.rect(screen, PALETTES[pal_num][5], self.inner_rect)
         self.text.render(screen, "white")
 
     def when_pressed(self) -> None:
@@ -68,28 +82,52 @@ class Button:
 class Block:
     def __init__(self, val: int, starting_row: int, starting_col: int, rect_color: str) -> None:
         self.val = val
-        self.rect = pygame.Rect(0, 0,  BLOCK_DIM, BLOCK_DIM)
-        self.rect.topleft = self.grid_to_coord(starting_row, starting_col)
-        self.text = Text(f"{self.val}", self.rect.centerx, self.rect.centery, 30)
+        self.rect = pygame.Rect(0, 0,  BLOCK_DIM, BLOCK_DIM, border_radius = ROUNDEDNESS)
+        self.true_coords = self.grid_to_coord(starting_row, starting_col)
+        self.rect.center = self.true_coords
 
+        self.text = Text(f"{self.val}", self.rect.centerx, self.rect.centery, 30)
         self.rect_color = rect_color
 
+        self.moving = False
+
+    def update(self) -> bool:
+        if self.rect.center != self.true_coords:
+            self.slide()
+            return True
+        else:
+            return False
+ 
     def render(self, screen: pygame.Surface) -> None:
-        pygame.draw.rect(screen, self.rect_color, self.rect)
+        pygame.draw.rect(screen, self.rect_color, self.rect, border_radius = ROUNDEDNESS)
         if self.val == 2:
             text_color = "black"
         else:
             text_color = "white"
         self.text.render(screen, text_color)
 
-    def move(self, new_r: int, new_c: int) -> None:
-        new_coords = self.grid_to_coord(new_r, new_c)
-        self.text.move_to( (new_coords[0]+ BLOCK_DIM/2, new_coords[1] + BLOCK_DIM/2))
-        self.rect.topleft = new_coords 
+    def slide(self) -> None:
+        left_right = self.rect.centerx - self.true_coords[0]
+        if left_right > 0:
+            self.rect.centerx -= SLIDE_SPEED
+        elif left_right < 0:
+            self.rect.centerx += SLIDE_SPEED
+        up_down = self.rect.centery - self.true_coords[1]
+        if up_down > 0:
+            self.rect.centery -= SLIDE_SPEED
+        elif up_down < 0:
+            self.rect.centery += SLIDE_SPEED
+        self.text.move_to( (self.rect.centerx, self.rect.centery))
+
+    def update_true(self, new_r, new_c) -> None:
+        self.true_coords = self.grid_to_coord(new_r, new_c)
+
+    def snap_to(self) -> None:
+        self.text.move_to( (self.true_coords[0], self.true_coords[1]))
+        self.rect.center = self.true_coords
         
     def grid_to_coord(self, r: int, c: int) -> tuple[float, float]:
-        return (TILE_SPACING * c + (LEFT_PADDING), TILE_SPACING * r + (TOP_PADDING))
-
+        return (TILE_SPACING * c + (LEFT_PADDING) + BLOCK_DIM/2, TILE_SPACING * r + (TOP_PADDING) + BLOCK_DIM/2)
 
 class Board:
     def __init__(self, pal_num: int) -> None:
@@ -99,13 +137,15 @@ class Board:
         self.score = 0
 
         self.lines = {
-            "Left": [ [ (i, j) for j in (0,1,2,3)] for i in range(4) ],
-            "Right": [ [ (i, j) for j in (3,2,1,0)] for i in range(4) ],
-            "Up": [ [ (j, i) for j in (0,1,2,3)] for i in range(4) ], 
-            "Down": [ [ (j, i) for j in (3,2,1,0)] for i in range(4) ]
+            Direction.LEFT: [ [ (i, j) for j in (0,1,2,3)] for i in range(4) ],
+            Direction.RIGHT: [ [ (i, j) for j in (3,2,1,0)] for i in range(4) ],
+            Direction.UP: [ [ (j, i) for j in (0,1,2,3)] for i in range(4) ], 
+            Direction.DOWN: [ [ (j, i) for j in (3,2,1,0)] for i in range(4) ]
         }
 
         self.initial_blocks()
+
+        self.moving = False
 
     def calc_color(self, val: int) -> str:
         index = int(math.log(val, 2))
@@ -124,6 +164,15 @@ class Board:
         for _ in range(2):
             self.add_new_block()
 
+    def update_moving(self) -> None:
+        moving = False
+        for row in self.blocks:
+            for block in row:
+                if block:
+                    if block.update():
+                        moving = True
+        self.moving = True if moving else False
+
     def is_grid_full(self) -> bool:
         for i in range(4):
             for j in range(4):
@@ -133,8 +182,8 @@ class Board:
 
     def is_game_over(self) -> bool:
         if not self.is_grid_full(): return False
-        lines_to_try = (self.lines["Left"], self.lines["Up"])
-        for lines in lines_to_try:
+        directions_to_try = (self.lines[Direction.LEFT], self.lines[Direction.UP])
+        for lines in directions_to_try:
             for line in lines:
                 prev = None
                 for spot in range(4):
@@ -144,16 +193,22 @@ class Board:
                         return False
                     prev = val
         return True
-                    
-    def move(self, dir: str) -> None:
+ 
+    def move(self, dir: Direction) -> None:
+        if self.moving:
+            for row in self.blocks:
+                for block in row:
+                    if block:
+                        block.snap_to()
+            self.add_new_block()
+            self.moving = False
+
         moved = self.handle_moving(dir)
         merged = self.merge(dir)
         if moved or merged: 
             self.handle_moving(dir)
-            if self.won == False:
-                self.add_new_block()
         
-    def merge(self, dir: str) -> bool:
+    def merge(self, dir: Direction) -> bool:
         merged = False
         lines = self.lines[dir]
         for line in lines:
@@ -167,7 +222,9 @@ class Board:
                 if val == prev:
                     new_val = val * 2
                     self.score += new_val
-                    self.blocks[prev_coord[0]][prev_coord[1]] = Block(new_val, prev_coord[0], prev_coord[1], self.calc_color(new_val))
+                    new_block =  Block(new_val, coord[0], coord[1], self.calc_color(new_val))
+                    self.blocks[prev_coord[0]][prev_coord[1]] = new_block
+                    new_block.update_true(prev_coord[0], prev_coord[1])
                     self.blocks[coord[0]][coord[1]] = None
                     if new_val == 2048:
                         self.won = True
@@ -196,21 +253,28 @@ class Board:
 
                 self.blocks[old_coord[0]][old_coord[1]] = None
                 self.blocks[new_coord[0]][new_coord[1]] = val
-                val.move(new_coord[0], new_coord[1])
+                val.update_true(new_coord[0], new_coord[1])
                 movement = True
 
         return movement
+
+    def handle_curr_move(self) -> None:
+        old_moving = self.moving
+        self.update_moving()
+        if old_moving and not self.moving:
+            self.add_new_block()
 
     def render(self, screen: pygame.Surface) -> None:
         for row in self.blocks:
             for block in row:
                 if block: block.render(screen)
-
+        
 
 class SceneManager:
     def __init__(self) -> None:
         self.curr_scene = None
         self.pal_num = 0
+        self.high_score = 0
 
     def set_scene(self, new_scene: Scene) -> None:
         self.curr_scene = new_scene
@@ -218,6 +282,9 @@ class SceneManager:
     def incr_pal_num(self) -> None:
         self.pal_num = (self.pal_num + 1) % len(PALETTES)
 
+    def update_high_score(self, new_score) -> None:
+        if new_score > self.high_score:
+            self.high_score = new_score
 
 class Scene(ABC):
     def __init__(self, scene_manager: SceneManager) -> None:
@@ -238,9 +305,9 @@ class Scene(ABC):
 class HomeScene(Scene):
     def __init__(self, scene_manager: SceneManager) -> None:
         super().__init__(scene_manager)
-        self.buttons = [Button(lambda : scene_manager.set_scene(GameScene(scene_manager)), "Start", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.6, 5, 25),
-                        Button(lambda: scene_manager.incr_pal_num(), "Change palette", SCREEN_WIDTH/2, ((SCREEN_HEIGHT/2 + (SCREEN_WIDTH * 0.35)) + SCREEN_HEIGHT) /2, 5, 25) ]
-        self.title = Text("2048", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.4,  50)
+        self.buttons = [Button(lambda : scene_manager.set_scene(GameScene(scene_manager)), "Start", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.6, 5, 35),
+                        Button(lambda: scene_manager.incr_pal_num(), "Change palette", SCREEN_WIDTH/2, ((SCREEN_HEIGHT/2 + (SCREEN_WIDTH * 0.35)) + SCREEN_HEIGHT) /2, 5, 35) ]
+        self.title = Text("2048", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.4,  100)
 
     def handle_input(self, filtered_events: list[pygame.Event]) -> None:
         click_pos = None
@@ -255,12 +322,8 @@ class HomeScene(Scene):
                     button.when_pressed()
 
     def render(self, screen: pygame.Surface) -> None:
-        screen.fill(PALETTES[self.scene_manager.pal_num][1])
+        screen.fill(PALETTES[self.scene_manager.pal_num][7])
 
-        for pair in ( (0,0), (SCREEN_WIDTH,0), (0, SCREEN_HEIGHT), (SCREEN_WIDTH, SCREEN_HEIGHT) ):
-            pygame.draw.circle(screen, PALETTES[self.scene_manager.pal_num][2], pair, SCREEN_WIDTH/8)
-
-        pygame.draw.circle(screen, PALETTES[self.scene_manager.pal_num][2], (SCREEN_WIDTH/2, SCREEN_HEIGHT/2), SCREEN_WIDTH * 0.35)
         self.title.render(screen, "white")
 
         for button in self.buttons:
@@ -272,7 +335,7 @@ class HomeScene(Scene):
 class GameScene(Scene):
     def __init__(self, scene_manager: SceneManager) -> None:
         super().__init__(scene_manager)
-        self.score_text= Text("Score: 0", SCREEN_WIDTH/5, SCREEN_HEIGHT * 0.075, 25, False)
+        self.score_text= Text("Score: 0", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.075, 30, True)
         self.title = Text("2048", SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.885, 80)
         self.board = Board(self.scene_manager.pal_num)
         self.pending_move = None
@@ -281,23 +344,25 @@ class GameScene(Scene):
         for event in filtered_events:
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
-                    self.pending_move = "Left"
+                    self.pending_move = Direction.LEFT
                 if event.key == pygame.K_RIGHT:
-                    self.pending_move = "Right"
+                    self.pending_move = Direction.RIGHT
                 if event.key == pygame.K_DOWN:
-                    self.pending_move = "Down"
+                    self.pending_move = Direction.DOWN
                 if event.key == pygame.K_UP:
-                    self.pending_move = "Up"
+                    self.pending_move = Direction.UP
 
     def update(self) -> None:
+        self.board.handle_curr_move()
         if self.pending_move:
             self.board.move(self.pending_move)
             self.score_text.set_text(f"Score: {self.board.score}")
             self.pending_move = None
         if self.board.won:
-            self.scene_manager.set_scene(GameOverScene(self.scene_manager, "won"))
+            self.scene_manager.set_scene(GameOverScene(self.scene_manager, GameOverStatus.WON))
         elif self.board.is_game_over():
-            self.scene_manager.set_scene(GameOverScene(self.scene_manager, "lost"))
+            self.scene_manager.update_high_score(self.board.score)
+            self.scene_manager.set_scene(GameOverScene(self.scene_manager, GameOverStatus.LOST))
 
     def render(self, screen: pygame.Surface) -> None:
         screen.fill(PALETTES[self.scene_manager.pal_num][7])
@@ -305,7 +370,7 @@ class GameScene(Scene):
         for i in range(4):
             for j in range(4):
                 pygame.draw.rect(screen, "white", 
-                                 (TILE_SPACING * i + (LEFT_PADDING), TILE_SPACING * j + (TOP_PADDING), BLOCK_DIM, BLOCK_DIM))
+                                 (TILE_SPACING * i + (LEFT_PADDING), TILE_SPACING * j + (TOP_PADDING), BLOCK_DIM, BLOCK_DIM), border_radius=ROUNDEDNESS)
 
         self.score_text.render(screen, PALETTES[self.scene_manager.pal_num][4])
         self.title.render(screen, "white")
@@ -316,9 +381,9 @@ class GameOverScene(Scene):
     def __init__(self, scene_manager, status) -> None:
         super().__init__(scene_manager)
         text = None
-        if status == "won":
+        if status == GameOverStatus.WON:
             text = "You Won!"
-        else:
+        elif status == GameOverStatus.LOST:
             text = "You Lost!"
         self.rect = pygame.Rect(LEFT_PADDING * 2, TOP_PADDING * 2, SCREEN_WIDTH - (LEFT_PADDING * 4), SCREEN_HEIGHT/2)
         self.text = Text(text, SCREEN_WIDTH/2, SCREEN_HEIGHT * 0.4,  50)
@@ -342,6 +407,7 @@ class GameOverScene(Scene):
         pygame.draw.rect(screen, PALETTES[curr_pal_num][2], self.rect)
         self.text.render(screen, "white")
         self.button.render(screen, curr_pal_num)
+        print(self.scene_manager.high_score)
 
 class Game:
     def __init__(self, clock: pygame.time.Clock, scene_manager: SceneManager, screen: pygame.Surface) -> None:
